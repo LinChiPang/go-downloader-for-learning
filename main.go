@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 )
 
@@ -29,9 +32,24 @@ func parseFlag() Config {
 
 func main() {
 	config := parseFlag()
+
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	ctx, cancel := context.WithTimeout(sigCtx, config.Timeout)
+	defer cancel()
+
 	downloader := NewDownloader(config)
-	if err := downloader.Run(context.Background()); err != nil {
-		fmt.Fprintf(os.Stderr, "download failed: %v\n", err)
+	if err := downloader.Run(ctx); err != nil {
+		if errors.Is(err, context.Canceled) {
+			fmt.Fprintf(os.Stderr, "\nDownload cancel by user.\n")
+			os.Exit(130)
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			fmt.Fprintf(os.Stderr, "\nDownload timed out after %v.\n", config.Timeout)
+			os.Exit(1)
+		}
+		fmt.Fprintf(os.Stderr, "\nDownload failed: %v\n", err)
 		os.Exit(1)
 	}
 }

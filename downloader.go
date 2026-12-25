@@ -48,17 +48,33 @@ func (d *Downloader) downloadSingle(ctx context.Context) error {
 		return fmt.Errorf("unexpected status code: %d", resp.StatusCode)
 	}
 
-	file, err := os.Create(d.config.Output)
+	tmpPath := d.config.Output + ".part"
+	file, err := os.Create(tmpPath)
 	if err != nil {
-		return fmt.Errorf("create file failed: %w", err)
+		return fmt.Errorf("create temp file failed: %w", err)
 	}
-	defer file.Close()
+
+	success := false
+	defer func() {
+		if !success {
+			_ = file.Close()
+			_ = os.Remove(tmpPath)
+		}
+	}()
 
 	written, err := io.Copy(file, resp.Body)
 	if err != nil {
 		return fmt.Errorf("copy data failed: %w", err)
 	}
 
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("Close temp file failed: %w", err)
+	}
+	if err := os.Rename(tmpPath, d.config.Output); err != nil {
+		return fmt.Errorf("Rename temp file failed: %w", err)
+	}
+
+	success = true
 	fmt.Printf("Successfully written %d bytes to %s\n", written, d.config.Output)
 	return nil
 }
